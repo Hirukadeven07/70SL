@@ -40,3 +40,4 @@ Thumbs.db
 # Rust
 /target
 firebase.ci.json
+*-debug.log
