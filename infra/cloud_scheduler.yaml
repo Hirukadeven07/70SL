@@ -1,11 +1,21 @@
-# Cloud Scheduler jobs for scraper Cloud Run Jobs
+# Cloud Scheduler jobs for the scraper Cloud Run Jobs.
 #
-# Deploy the scraper as a Cloud Run Job first:
+# Build and push the scraper image (build context = repo root):
+#   docker build -f crates/scraper/Dockerfile -t gcr.io/PROJECT_ID/70sl-scraper .
+#   docker push gcr.io/PROJECT_ID/70sl-scraper
+#
+# Create one Cloud Run Job per source:
 #   gcloud run jobs create scraper-ikman \
 #     --image gcr.io/PROJECT_ID/70sl-scraper \
 #     --args="--source,ikman" \
+#     --task-timeout=2h --max-retries=0 \
 #     --region us-central1 \
 #     --service-account scraper-sa@PROJECT_ID.iam.gserviceaccount.com
+#
+# Each run discovers current ads, refreshes changed ones, re-checks ads that
+# disappeared from search and marks them removed/expired (see
+# crates/scraper/src/pipeline.rs). The job exits non-zero when a run had to
+# be aborted (e.g. the site layout changed) so failures show up in Cloud Run.
 #
 # Then create the scheduler trigger below:
 #   gcloud scheduler jobs create http scrape-ikman \

@@ -24,12 +24,31 @@ function formatMileage(km: number | null): string {
   return km >= 1000 ? `${(km / 1000).toFixed(0)}k km` : `${km} km`
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** "today", "yesterday", "5 days ago", "3 weeks ago", "2 months ago" */
+function formatAge(iso: string | null): string | null {
+  if (!iso) return null
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return null
+  const days = Math.max(0, Math.floor((Date.now() - t) / DAY_MS))
+  if (days === 0) return 'today'
+  if (days === 1) return 'yesterday'
+  if (days < 14) return `${days} days ago`
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`
+  return `${Math.floor(days / 30)} months ago`
+}
+
 interface Props {
   listing: Listing
 }
 
 export default function ListingCard({ listing }: Props) {
   const thumb = listing.image_urls[0] ?? null
+  const postedAge = formatAge(listing.posted_at ?? listing.scraped_at)
+  const place = listing.location && listing.district && listing.location.toLowerCase() !== listing.district
+    ? `${listing.location}, ${listing.district}`
+    : listing.district
   const source = SOURCE_BADGE[listing.source] ?? { label: listing.source, classes: 'bg-slate-600 text-white' }
 
   return (
@@ -96,15 +115,21 @@ export default function ListingCard({ listing }: Props) {
           )}
         </div>
 
+        {postedAge && (
+          <p className="text-[11px] text-brand-muted" suppressHydrationWarning>
+            Posted {postedAge}
+          </p>
+        )}
+
         {/* District + link row */}
         <div className="flex items-center justify-between pt-1">
-          {listing.district && (
+          {place && (
             <span className="flex items-center gap-1 text-xs text-brand-muted">
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
               </svg>
-              <span className="capitalize">{listing.district}</span>
+              <span className="capitalize">{place}</span>
             </span>
           )}
           <a

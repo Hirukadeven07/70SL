@@ -1,0 +1,29 @@
+[package]
+name = "sl70-api"
+description = "HTTP API serving 70SL listings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "sl70-api"
+path = "src/main.rs"
+
+[dependencies]
+sl70-core.workspace = true
+sl70-store.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+dotenvy.workspace = true
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }

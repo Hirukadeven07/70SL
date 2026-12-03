@@ -20,14 +20,6 @@ export default function MapView({ listings }: Props) {
     async function initMap() {
       const L = (await import('leaflet')).default
 
-      // Fix Leaflet default marker icon path in webpack/Next.js
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      delete (L.Icon.Default.prototype as any)._getIconUrl
-      L.Icon.Default.mergeOptions({
-        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-        iconUrl:       'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-        shadowUrl:     'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-      })
 
       if (!containerRef.current) return
       map = L.map(containerRef.current).setView([7.8731, 80.7718], 7)

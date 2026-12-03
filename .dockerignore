@@ -1,0 +1,9 @@
+target/
+frontend/node_modules/
+frontend/.next/
+.git/
+.env
+.env.*
+!.env.example
+*service-account*.json
+*credentials*.json

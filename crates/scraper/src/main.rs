@@ -84,6 +84,7 @@ async fn main() -> ExitCode {
                 .unwrap_or_else(|_| "info,sl70_scraper=info".into()),
         )
         .with_target(false)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();
 
     match run(Cli::parse()).await {
@@ -131,6 +132,13 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             verify_budget,
             stale_days,
         } => {
+            if let Some(name) = &cli.source {
+                if !all_sources(1).iter().any(|s| s.name() == name) {
+                    anyhow::bail!(
+                        "unknown source {name:?} (expected ikman, riyasewana or sarathiads)"
+                    );
+                }
+            }
             let store: Box<dyn ListingStore> = if memory {
                 Box::new(MemoryStore::new())
             } else {
