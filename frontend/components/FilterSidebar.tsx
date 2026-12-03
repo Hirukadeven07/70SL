@@ -16,6 +16,9 @@ const MAKES = [
   'Suzuki','Jeep','Mercedes-Benz','BMW','Kia','Hyundai',
 ]
 
+// Listings include next year's models (e.g. 2027 models sold late 2026).
+const MAX_YEAR = new Date().getFullYear() + 1
+
 export default function FilterSidebar() {
   const router = useRouter()
   const pathname = usePathname()
@@ -120,7 +123,7 @@ export default function FilterSidebar() {
                 placeholder="From"
                 defaultValue={get('year_min')}
                 min={1990}
-                max={2025}
+                max={MAX_YEAR}
                 className="w-full px-2.5 py-1.5 text-sm border border-slate-200 rounded focus:outline-none focus:border-brand-cta"
               />
               <input
@@ -129,7 +132,7 @@ export default function FilterSidebar() {
                 placeholder="To"
                 defaultValue={get('year_max')}
                 min={1990}
-                max={2025}
+                max={MAX_YEAR}
                 className="w-full px-2.5 py-1.5 text-sm border border-slate-200 rounded focus:outline-none focus:border-brand-cta"
               />
             </div>

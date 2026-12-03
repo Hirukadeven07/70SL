@@ -15,13 +15,17 @@ const securityHeaders = [
       // Next.js requires unsafe-eval (dev HMR) and unsafe-inline (RSC hydration)
       "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline'",
-      // Allow images from all listing sources + Supabase + OSM tiles (Leaflet)
+      // Listing photos are hot-linked from each source's image host
+      // (ikman serves them from i.ikman-st.com), plus OSM tiles for Leaflet.
       [
         "img-src 'self' data: blob:",
+        'https://i.ikman-st.com',
         'https://*.ikman.lk',
+        'https://riyasewana.com',
         'https://*.riyasewana.com',
+        'https://sarathiads.lk',
         'https://*.sarathiads.lk',
-        'https://*.supabase.co',
+        'https://placehold.co',
         'https://*.tile.openstreetmap.org',
       ].join(' '),
       "font-src 'self'",
@@ -43,10 +47,12 @@ const nextConfig = {
   },
   images: {
     remotePatterns: [
+      { hostname: 'i.ikman-st.com' },
       { hostname: '**.ikman.lk' },
+      { hostname: 'riyasewana.com' },
       { hostname: '**.riyasewana.com' },
+      { hostname: 'sarathiads.lk' },
       { hostname: '**.sarathiads.lk' },
-      { hostname: '**.supabase.co' },
     ],
   },
 }

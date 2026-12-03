@@ -30,22 +30,14 @@ id_rsa.pub
 secrets/
 secrets.json
 
-# Python
-__pycache__/
-*.py[cod]
-*.pyo
-.venv/
-venv/
-.pytest_cache/
-.ruff_cache/
-*.egg-info/
-dist/
-build/
-
 # Dev artifacts
 assets/frontend-screenshot.png
 
 # OS
 .DS_Store
 Thumbs.db
+
+# Rust
 /target
+firebase.ci.json
+*-debug.log

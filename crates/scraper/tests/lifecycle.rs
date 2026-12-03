@@ -364,3 +364,64 @@ async fn dry_run_writes_nothing() {
     assert_eq!(r.inserted, 1);
     assert!(store.is_empty().await);
 }
+
+#[tokio::test]
+async fn legacy_documents_get_a_grace_period_and_duplicates_are_retired() {
+    let store = MemoryStore::new();
+    run(
+        &store,
+        &site(&[A]).page(&url(101), 200, detail_page(&A)),
+        t(0),
+    )
+    .await;
+
+    // A document written by the Python scraper: no last_seen_at, old dates.
+    let mut legacy = store
+        .get(&doc_id_from_url(&url(101)))
+        .await
+        .unwrap()
+        .unwrap();
+    legacy.id = "legacy".into();
+    legacy.source_url = "https://riyasewana.com/buy/old-format-999".into();
+    legacy.last_seen_at = None;
+    legacy.scraped_at = t(-90);
+    store.put(&legacy).await.unwrap();
+
+    // Not verifiable (no fixture → network error): it must not expire yet.
+    let r = run(&store, &site(&[A]), t(1)).await;
+    assert_eq!(r.expired, 0);
+    let l = store.get("legacy").await.unwrap().unwrap();
+    assert!(l.is_active);
+    assert_eq!(l.last_seen_at, Some(t(1)), "grace period starts now");
+    // ...but it does once the window passes without confirmation.
+    run(&store, &site(&[A]), t(16)).await;
+    assert_eq!(
+        store.get("legacy").await.unwrap().unwrap().status,
+        ListingStatus::Expired
+    );
+
+    // A legacy duplicate whose page resolves to the canonical ad is retired.
+    let mut dup = store
+        .get(&doc_id_from_url(&url(101)))
+        .await
+        .unwrap()
+        .unwrap();
+    dup.id = "dup".into();
+    dup.source_url = format!("{}?ref=old", url(101));
+    store.put(&dup).await.unwrap();
+    let f =
+        site(&[])
+            .page(&dup.source_url, 200, detail_page(&A))
+            .page(&url(101), 200, detail_page(&A));
+    run(&store, &f, t(17)).await;
+    let d = store.get("dup").await.unwrap().unwrap();
+    assert_eq!(d.status, ListingStatus::Removed);
+    assert!(
+        store
+            .get(&doc_id_from_url(&url(101)))
+            .await
+            .unwrap()
+            .unwrap()
+            .is_active
+    );
+}

@@ -1,12 +1,16 @@
+# Local development: Firestore emulator + Rust API.
+#   docker compose up -d
+#   docker compose run --rm scraper seed            # sample data
+#   docker compose run --rm scraper --source ikman  # real scrape into the emulator
 services:
-  # Firebase Emulator Suite — Firestore + Storage for local development
+  # Firebase Emulator Suite — Firestore + Storage
   firebase:
     image: node:20-slim
     working_dir: /workspace
     command: >
-      sh -c "npm install -g firebase-tools &&
-             firebase emulators:start --only firestore,storage
-             --project demo-70sl"
+      sh -c "apt-get update -qq && apt-get install -y -qq openjdk-17-jre-headless >/dev/null &&
+             npm install -g firebase-tools &&
+             firebase emulators:start --only firestore,storage --project demo-70sl"
     ports:
       - "4000:4000"   # Emulator UI
       - "8080:8080"   # Firestore
@@ -18,20 +22,31 @@ services:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:8080/',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))"]
       interval: 5s
       timeout: 5s
-      retries: 15
-      start_period: 60s
+      retries: 30
+      start_period: 90s
 
-  # FastAPI backend
   api:
     build:
       context: .
-      dockerfile: api/Dockerfile
+      dockerfile: crates/api/Dockerfile
     ports:
       - "8000:8000"
     environment:
       FIRESTORE_EMULATOR_HOST: firebase:8080
       GOOGLE_CLOUD_PROJECT: demo-70sl
-      NEXT_PUBLIC_API_URL: http://localhost:3000
+      CORS_ORIGINS: http://localhost:3000
+    depends_on:
+      firebase:
+        condition: service_healthy
+
+  scraper:
+    build:
+      context: .
+      dockerfile: crates/scraper/Dockerfile
+    profiles: ["tools"]
+    environment:
+      FIRESTORE_EMULATOR_HOST: firebase:8080
+      GOOGLE_CLOUD_PROJECT: demo-70sl
     depends_on:
       firebase:
         condition: service_healthy

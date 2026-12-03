@@ -407,7 +407,6 @@ impl Run<'_> {
                     .await?;
                 continue;
             }
-            let mut current = old.clone();
             let can_verify = !self.blocked
                 && !self.report.aborted
                 && verified < self.opts.verify_budget
@@ -420,6 +419,17 @@ impl Run<'_> {
                         continue;
                     }
                     Detail::Live(raw) => match to_listing(&raw, self.now) {
+                        Some(fresh) if fresh.id != old.id => {
+                            // Stored under a non-canonical URL by an older
+                            // scraper; the canonical document is kept instead.
+                            self.deactivate(
+                                old,
+                                ListingStatus::Removed,
+                                "superseded by canonical URL",
+                            )
+                            .await?;
+                            continue;
+                        }
                         Some(fresh) => {
                             self.report.verified_live += 1;
                             let (l, _) = merge(Some(old), fresh, self.now);
@@ -438,12 +448,18 @@ impl Run<'_> {
                         }
                     }
                 }
-                current = old.clone();
             }
-            let last = current.last_seen_at.unwrap_or(current.scraped_at);
+            let Some(last) = old.last_seen_at else {
+                // Written before lifecycle tracking existed: start its
+                // staleness window now instead of expiring it on sight.
+                let mut l = old.clone();
+                l.last_seen_at = Some(self.now);
+                self.write(&l).await?;
+                continue;
+            };
             if self.now - last > self.opts.stale_after {
                 self.deactivate(
-                    &current,
+                    old,
                     ListingStatus::Expired,
                     "not seen within staleness window",
                 )
