@@ -48,3 +48,4 @@ assets/frontend-screenshot.png
 # OS
 .DS_Store
 Thumbs.db
+/target

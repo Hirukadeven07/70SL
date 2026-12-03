@@ -1,0 +1,31 @@
+[package]
+name = "sl70-scraper"
+description = "Scrapers for ikman.lk, riyasewana.com and sarathiads.lk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "sl70-scraper"
+path = "src/main.rs"
+
+[dependencies]
+sl70-core.workspace = true
+sl70-store.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+dotenvy.workspace = true
+clap.workspace = true
+reqwest.workspace = true
+scraper.workspace = true
+ego-tree = "0.10"
+url.workspace = true
