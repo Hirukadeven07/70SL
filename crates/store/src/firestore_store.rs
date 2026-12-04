@@ -23,7 +23,7 @@ pub struct FirestoreConfig {
     /// `GOOGLE_APPLICATION_CREDENTIALS_JSON`: base64-encoded service-account JSON.
     pub credentials_json_b64: Option<String>,
     /// `GOOGLE_APPLICATION_CREDENTIALS`: a path to the key file, or (a common
-    /// Railway misconfiguration) the base64 JSON itself.
+    /// misconfiguration on hosting dashboards) the base64 JSON itself.
     pub credentials: Option<String>,
 }
 

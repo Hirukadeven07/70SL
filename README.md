@@ -4,7 +4,7 @@
 <img src="assets/banner.png" alt="70SL Banner" width="100%" />
 <br/>
 
-[![Website](https://img.shields.io/badge/Live-70sl.up.railway.app-blue?style=flat-square)](https://70sl.up.railway.app/)
+[![Hosting](https://img.shields.io/badge/Hosted%20on-Vercel-black?style=flat-square&logo=vercel)](#deploying-to-vercel)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2021-orange?style=flat-square)](https://www.rust-lang.org/)
 [![Stars](https://img.shields.io/github/stars/Hirukadeven07/70SL?style=flat-square)](https://github.com/Hirukadeven07/70SL/stargazers)
@@ -17,15 +17,15 @@
 
 **A full-stack scraper and search platform for 4x4 SUV and double-cab pickup truck listings in Sri Lanka.**
 
-Aggregates vehicle listings from [ikman.lk](https://www.ikman.lk), [riyasewana.com](https://riyasewana.com), and [sarathiads.lk](https://www.sarathiads.lk) with Rust scrapers running on Cloud Run Jobs. Listings are normalised, deduplicated, tracked through their lifecycle (current / expired / removed) and stored in Firestore, then served by a Rust (axum) API to a Next.js frontend with filtering and a map view.
+Aggregates vehicle listings from [ikman.lk](https://www.ikman.lk), [riyasewana.com](https://riyasewana.com), and [sarathiads.lk](https://www.sarathiads.lk) with Rust scrapers running on Cloud Run Jobs. Listings are normalised, deduplicated, tracked through their lifecycle (current / expired / removed) and stored in Firestore, then served by a Rust (axum) API to a Next.js frontend with filtering and a map view. The website and the API both run on [Vercel](#deploying-to-vercel).
 
 ---
 
 ## Architecture
 
 ```
-Cloud Scheduler → Cloud Run Jobs ──→ Firestore ──→ sl70-api (axum) ──→ Next.js
-                  (sl70-scraper)                   Railway / Cloud Run   Railway / Firebase Hosting
+Cloud Scheduler → Cloud Run Jobs ──→ Firestore ──→ API (axum)  ──→ Next.js website
+                  (sl70-scraper)                   Vercel Function   Vercel
 ```
 
 | Crate | What it does |
@@ -33,7 +33,8 @@ Cloud Scheduler → Cloud Run Jobs ──→ Firestore ──→ sl70-api (axum)
 | `crates/core` | Listing model, price/mileage/year parsing, relevance + body-type rules, town → district mapping |
 | `crates/store` | `ListingStore` trait with Firestore and in-memory implementations |
 | `crates/scraper` | `sl70-scraper` CLI: site scrapers, scrape pipeline, cleanup and seed tools |
-| `crates/api` | `sl70-api` HTTP server |
+| `crates/api` | The axum API (router, filters, cache, rate limits) and the `sl70-api` server binary |
+| `crates/vercel` + `api/handler.rs` | Runs the same API as a Vercel Function (Vercel's Rust runtime) |
 
 ---
 
@@ -77,7 +78,7 @@ Safety rails:
 | DB        | Firestore (`firestore` crate, gRPC) |
 | API       | Rust, axum 0.8, tower-http |
 | Frontend  | Next.js 14 (App Router), Tailwind CSS 3, Leaflet |
-| Hosting   | Railway / Cloud Run (API), Railway / Firebase Hosting (frontend) |
+| Hosting   | Vercel (website + API), Google Cloud Run Jobs (scraper) |
 
 ---
 
@@ -159,10 +160,10 @@ See [`.env.example`](.env.example). The main ones:
 ```ini
 GOOGLE_CLOUD_PROJECT=your-firebase-project-id
 GOOGLE_APPLICATION_CREDENTIALS=./service-account.json      # key file, or…
-GOOGLE_APPLICATION_CREDENTIALS_JSON=<base64 key JSON>       # …base64 key (Railway)
-PORT=8000
+GOOGLE_APPLICATION_CREDENTIALS_JSON=<base64 key JSON>       # …base64 key (Vercel)
+INTERNAL_API_KEY=<random secret>                            # same value in API + frontend
 CORS_ORIGINS=http://localhost:3000
-NEXT_PUBLIC_API_URL=http://localhost:8000
+API_URL=http://localhost:8000                               # frontend → API
 ```
 
 ---
@@ -180,23 +181,65 @@ Listings include `status`, `posted_at`, `last_seen_at`, `location` and `conditio
 
 ---
 
-## Deployment
+## Deploying to Vercel
+
+The website and the API deploy from this one repository as **two Vercel projects**. Create both from *Add New → Project → Import* on the same GitHub repo.
+
+### 1. API project
+
+| Setting | Value |
+|---|---|
+| Root Directory | `.` (repository root) |
+| Framework Preset | Other |
+| Build / Output settings | leave empty: [`vercel.json`](vercel.json) builds `api/handler.rs` with Vercel's Rust runtime |
+
+Environment variables:
+
+| Variable | Value |
+|---|---|
+| `GOOGLE_CLOUD_PROJECT` | your Firebase project ID |
+| `GOOGLE_APPLICATION_CREDENTIALS_JSON` | the service-account key, base64-encoded: `base64 -w0 service-account.json` |
+| `INTERNAL_API_KEY` | a random secret (`openssl rand -hex 32`), shared with the website |
+| `CORS_ORIGINS` | optional; browser origins allowed to call the API |
+
+Every path (`/health`, `/listings`, …) is served by the one Rust function. After deploying, open `https://<api-project>.vercel.app/health`; it should return `{"status":"ok"}`.
+
+### 2. Website project
+
+| Setting | Value |
+|---|---|
+| Root Directory | `frontend` |
+| Framework Preset | Next.js (detected automatically) |
+
+Environment variables:
+
+| Variable | Value |
+|---|---|
+| `API_URL` | the API project's URL, e.g. `https://70sl-api.vercel.app` |
+| `INTERNAL_API_KEY` | the same secret as in the API project |
+
+Pages are rendered on the server, so the browser never calls the API directly and no CORS setup is needed. With `INTERNAL_API_KEY` set on both sides, the website passes on each visitor's IP, so rate limits apply per visitor rather than to the website as a whole.
+
+### Scraper
+
+The scraper runs for longer than a web request is allowed to, so it stays a scheduled container job on Google Cloud Run (see [`infra/cloud_scheduler.yaml`](infra/cloud_scheduler.yaml)):
 
 ```bash
-# API (Railway picks up railway.toml → crates/api/Dockerfile)
-docker build -f crates/api/Dockerfile -t 70sl-api .
-
-# Scraper image for Cloud Run Jobs (see infra/cloud_scheduler.yaml)
 docker build -f crates/scraper/Dockerfile -t gcr.io/PROJECT_ID/70sl-scraper .
 docker push gcr.io/PROJECT_ID/70sl-scraper
 gcloud run jobs create scraper-ikman --image gcr.io/PROJECT_ID/70sl-scraper \
   --args="--source,ikman" --task-timeout=2h --region us-central1
-
-# Frontend
-firebase deploy --only hosting
 ```
 
 After the first deploy, run `sl70-scraper cleanup --dry-run` and then `sl70-scraper cleanup` once. This retires junk listings that the old scraper stored (parts, rentals, wanted ads).
+
+### Self-hosting the API
+
+`crates/api/Dockerfile` still builds a standalone `sl70-api` server (listens on `$PORT`) for Docker Compose or any container host:
+
+```bash
+docker build -f crates/api/Dockerfile -t 70sl-api .
+```
 
 ---
 
@@ -208,7 +251,9 @@ After the first deploy, run `sl70-scraper cleanup --dry-run` and then `sl70-scra
 │   ├── core/       # domain model + pure rules (parsing, relevance, districts)
 │   ├── store/      # Firestore / in-memory storage
 │   ├── scraper/    # site scrapers, lifecycle pipeline, CLI (+ tests/fixtures)
-│   └── api/        # axum HTTP API
+│   ├── api/        # axum HTTP API + standalone server
+│   └── vercel/     # Vercel Function glue
+├── api/handler.rs  # Vercel Function entry point (see vercel.json)
 ├── frontend/       # Next.js app (App Router)
 ├── infra/          # Cloud Scheduler job definitions
 ├── assets/         # Banner and logo
