@@ -66,6 +66,31 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8000
 
+  vercel-api:
+    # Builds the API exactly as Vercel does (vercel.json + @vercel/rust), so a
+    # change that breaks the Vercel deployment fails here first. No token needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install -g vercel@latest
+      - name: vercel build
+        env:
+          VERCEL_BUILD_IMAGE: "1" # build natively, as on Vercel (no cross-compiling)
+        run: |
+          mkdir -p .vercel
+          echo '{"projectId":"ci","orgId":"ci","settings":{"framework":null}}' > .vercel/project.json
+          vercel build --yes
+      - name: Check the function output
+        run: |
+          jq -e '.handler == "executable" and .runtimeLanguage == "rust"' .vercel/output/functions/api/handler.rs.func/.vc-config.json
+          jq -e '.routes[] | select(.dest | startswith("/api/handler.rs"))' .vercel/output/config.json
+          test -x target/release/handler
+
   docker:
     runs-on: ubuntu-latest
     strategy:

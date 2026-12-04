@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, FromRequestParts};
@@ -10,6 +10,8 @@ use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
+
+use crate::AppState;
 
 pub struct RateLimiter {
     window: Duration,
@@ -60,18 +62,34 @@ impl IntoResponse for TooManyRequests {
     }
 }
 
-/// Best-effort client IP behind Cloudflare / Railway / Cloud Run proxies.
+/// Header the 70SL frontend uses to pass on the visitor's IP. Only honoured
+/// together with a matching [`INTERNAL_KEY_HEADER`].
+pub const CLIENT_IP_HEADER: &str = "x-sl70-client-ip";
+/// Header carrying the shared `INTERNAL_API_KEY`.
+pub const INTERNAL_KEY_HEADER: &str = "x-sl70-internal-key";
+
+/// Best-effort client IP, used as the rate-limit key.
 ///
-/// Order: `CF-Connecting-IP`, `X-Real-IP`, the right-most `X-Forwarded-For`
-/// entry (added by the nearest proxy, so not client-spoofable), then the TCP
-/// peer. Using only the peer address would put every user behind a proxy
-/// into one shared bucket.
+/// The website renders on the server, so on Vercel every page view reaches
+/// the API from the frontend's own function IP. Without help every visitor
+/// would share one bucket; the frontend therefore forwards the visitor's IP
+/// in [`CLIENT_IP_HEADER`], which is trusted only when the request also
+/// carries the shared `INTERNAL_API_KEY`.
+///
+/// Otherwise, in order: `X-Vercel-Forwarded-For` and `X-Real-IP` (set by
+/// Vercel's edge, which overwrites client-supplied values), the right-most
+/// `X-Forwarded-For` entry (added by the nearest proxy), then the TCP peer.
+/// `CF-Connecting-IP` is deliberately ignored: outside Cloudflare any client
+/// can set it to dodge the limit.
 pub struct ClientIp(pub String);
 
-impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
+impl FromRequestParts<Arc<AppState>> for ClientIp {
     type Rejection = std::convert::Infallible;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
         let header = |name: &str| {
             parts
                 .headers
@@ -81,13 +99,24 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
                 .filter(|v| !v.is_empty())
                 .map(str::to_string)
         };
-        let ip = header("cf-connecting-ip")
+        let first = |v: String| v.split(',').next().map(|s| s.trim().to_string());
+        let trusted = match (&state.config.internal_api_key, header(INTERNAL_KEY_HEADER)) {
+            (Some(key), Some(given)) => constant_time_eq(key.as_bytes(), given.as_bytes()),
+            _ => false,
+        };
+        let forwarded = if trusted {
+            header(CLIENT_IP_HEADER).and_then(first)
+        } else {
+            None
+        };
+        let ip = forwarded
+            .or_else(|| header("x-vercel-forwarded-for").and_then(first))
             .or_else(|| header("x-real-ip"))
             .or_else(|| {
                 header("x-forwarded-for")
                     .and_then(|v| v.rsplit(',').next().map(|s| s.trim().to_string()))
-                    .filter(|s| !s.is_empty())
             })
+            .filter(|s| !s.is_empty())
             .or_else(|| {
                 parts
                     .extensions
@@ -97,6 +126,10 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
             .unwrap_or_else(|| "unknown".into());
         Ok(ClientIp(ip))
     }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 #[cfg(test)]
