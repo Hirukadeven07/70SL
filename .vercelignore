@@ -1,0 +1,5 @@
+# Build outputs and dependencies are recreated on Vercel; never upload them.
+/target
+.vercel
+**/node_modules
+frontend/.next

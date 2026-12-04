@@ -1,7 +1,5 @@
 /** @type {import('next').NextConfig} */
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
-
 const securityHeaders = [
   { key: 'X-DNS-Prefetch-Control', value: 'on' },
   { key: 'X-Frame-Options', value: 'DENY' },
@@ -29,8 +27,8 @@ const securityHeaders = [
         'https://*.tile.openstreetmap.org',
       ].join(' '),
       "font-src 'self'",
-      // Allow fetch to API and OSM tile CDN
-      `connect-src 'self' ${apiUrl} https://*.tile.openstreetmap.org`,
+      // The API is called server-side only, so the browser needs no API origin.
+      "connect-src 'self' https://*.tile.openstreetmap.org",
       "frame-ancestors 'none'",
     ].join('; '),
   },
