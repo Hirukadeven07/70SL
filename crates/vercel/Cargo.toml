@@ -1,0 +1,28 @@
+[package]
+name = "sl70-vercel"
+description = "Runs the 70SL API as a Vercel Function (Rust runtime)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Vercel's Rust builder deploys `api/handler.rs` and builds it with
+# `cargo build --release --bin handler`, so the binary is named after the file.
+[[bin]]
+name = "handler"
+path = "../../api/handler.rs"
+
+[dependencies]
+sl70-api = { path = "../api" }
+sl70-store.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+tokio.workspace = true
+tower = { workspace = true, features = ["util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+vercel_runtime = { version = "2.4", features = ["axum"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

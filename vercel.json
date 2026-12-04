@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "builds": [{ "src": "api/handler.rs", "use": "@vercel/rust" }],
+  "routes": [{ "src": "/(.*)", "dest": "/api/handler.rs?__path=$1" }]
+}

@@ -27,7 +27,7 @@ use tokio::sync::RwLock;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::set_header::SetResponseHeaderLayer;
 
-pub use limiter::RateLimiter;
+pub use limiter::{RateLimiter, CLIENT_IP_HEADER, INTERNAL_KEY_HEADER};
 
 /// API configuration (from the environment in production).
 #[derive(Debug, Clone)]
@@ -39,6 +39,9 @@ pub struct Config {
     pub list_rpm: u32,
     /// Requests per minute per client IP for `/listings/{id}`.
     pub detail_rpm: u32,
+    /// Shared secret that lets the frontend forward the visitor's IP
+    /// (`INTERNAL_API_KEY`). Unset: the forwarded IP header is ignored.
+    pub internal_api_key: Option<String>,
 }
 
 impl Default for Config {
@@ -48,6 +51,7 @@ impl Default for Config {
             cache_ttl: Duration::from_secs(60),
             list_rpm: 60,
             detail_rpm: 120,
+            internal_api_key: None,
         }
     }
 }
@@ -73,6 +77,10 @@ impl Config {
         if let Some(n) = num("RATE_LIMIT_DETAIL_RPM") {
             cfg.detail_rpm = n as u32;
         }
+        cfg.internal_api_key = std::env::var("INTERNAL_API_KEY")
+            .ok()
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty());
         cfg
     }
 }

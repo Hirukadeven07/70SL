@@ -332,7 +332,7 @@ async fn rate_limited_per_client() {
 #[tokio::test]
 async fn cors_allows_configured_origins_only() {
     let cfg = Config {
-        cors_origins: vec!["https://70sl.up.railway.app".into()],
+        cors_origins: vec!["https://70sl.vercel.app".into()],
         ..Config::default()
     };
     let (app, _) = app_with(cfg).await;
@@ -340,7 +340,7 @@ async fn cors_allows_configured_origins_only() {
         .clone()
         .oneshot(
             Request::get("/health")
-                .header("origin", "https://70sl.up.railway.app")
+                .header("origin", "https://70sl.vercel.app")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -348,7 +348,7 @@ async fn cors_allows_configured_origins_only() {
         .unwrap();
     assert_eq!(
         resp.headers()["access-control-allow-origin"],
-        "https://70sl.up.railway.app"
+        "https://70sl.vercel.app"
     );
     let resp = app
         .oneshot(
@@ -368,4 +368,103 @@ async fn unknown_routes_are_json_404() {
     let (s, b, _) = get(&app, "/nope").await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     assert_eq!(b["detail"], "Not Found");
+}
+
+async fn status_with(app: &axum::Router, headers: &[(&str, &str)]) -> StatusCode {
+    let mut req = Request::get("/listings");
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    app.clone()
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+        .status()
+}
+
+#[tokio::test]
+async fn spoofed_ip_headers_do_not_bypass_the_limit() {
+    let cfg = Config {
+        list_rpm: 1,
+        internal_api_key: Some("s3cret".into()),
+        ..Config::default()
+    };
+    let (app, _) = app_with(cfg).await;
+    let edge = ("x-vercel-forwarded-for", "9.9.9.9");
+    assert_eq!(status_with(&app, &[edge]).await, StatusCode::OK);
+    // Same visitor (per Vercel's edge header) rotating client-settable headers.
+    for spoof in [
+        [edge, ("cf-connecting-ip", "1.1.1.1")],
+        [edge, ("x-sl70-client-ip", "2.2.2.2")],
+        [edge, ("x-sl70-client-ip", "3.3.3.3")],
+    ] {
+        assert_eq!(
+            status_with(&app, &spoof).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+    // Wrong key: forwarded IP still ignored.
+    assert_eq!(
+        status_with(
+            &app,
+            &[
+                edge,
+                ("x-sl70-internal-key", "nope"),
+                ("x-sl70-client-ip", "4.4.4.4")
+            ]
+        )
+        .await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn frontend_can_forward_visitor_ip_with_the_internal_key() {
+    let cfg = Config {
+        list_rpm: 1,
+        internal_api_key: Some("s3cret".into()),
+        ..Config::default()
+    };
+    let (app, _) = app_with(cfg).await;
+    // All SSR requests come from the frontend's IP, but visitors get their own buckets.
+    let from_frontend = |visitor: &'static str| {
+        [
+            ("x-vercel-forwarded-for", "10.0.0.1"),
+            ("x-sl70-internal-key", "s3cret"),
+            ("x-sl70-client-ip", visitor),
+        ]
+    };
+    assert_eq!(
+        status_with(&app, &from_frontend("7.7.7.7")).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        status_with(&app, &from_frontend("8.8.8.8")).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        status_with(&app, &from_frontend("7.7.7.7")).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn forwarded_ip_ignored_without_a_configured_key() {
+    let cfg = Config {
+        list_rpm: 1,
+        ..Config::default()
+    };
+    let (app, _) = app_with(cfg).await;
+    let h = |v: &'static str| {
+        [
+            ("x-real-ip", "10.0.0.1"),
+            ("x-sl70-internal-key", ""),
+            ("x-sl70-client-ip", v),
+        ]
+    };
+    assert_eq!(status_with(&app, &h("7.7.7.7")).await, StatusCode::OK);
+    assert_eq!(
+        status_with(&app, &h("8.8.8.8")).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
 }
